@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   web-gate:
-    name: 前端门禁 (tsc + vite build)
+    name: 前端构建与回归测试
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,10 +27,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: 安装依赖并构建
+      - name: 安装依赖、构建并执行回归测试
         run: |
           npm ci
           npm run build
+          npm test
       - name: 上传构建产物
         if: always()
         uses: actions/upload-artifact@v4

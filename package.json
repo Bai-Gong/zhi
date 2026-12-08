@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test": "node scripts/test-office-lifecycle.mjs && node scripts/spreadsheet-tests.mjs && node scripts/ppt-tests.mjs && node scripts/test-text-index.mjs && node scripts/test-archive-ui.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },

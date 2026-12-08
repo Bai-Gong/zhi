@@ -23,6 +23,6 @@ PDF / 文档处理工具，对标 Adobe Acrobat。
 - PPTX：按原尺寸逐页显示，默认跳过隐藏页；转换设置可包含隐藏页。复杂图表、SmartArt、组合图形、动画和部分母版装饰可能降级，界面会给出提示。
 - 不支持旧版 DOC/XLS/PPT、加密文档、宏或编辑保存回 Office 格式。文档内的外部资源不联网加载。
 
-回归检查：`node scripts/test-office-lifecycle.mjs`、`node scripts/spreadsheet-tests.mjs`、`node scripts/ppt-tests.mjs`、`node scripts/test-text-index.mjs`、`node scripts/test-archive-ui.mjs`，以及 `npm run build`、`cargo check --manifest-path src-tauri/Cargo.toml`。
+`npm test` 运行 Office 生命周期、表格、演示文稿、文本索引和归档界面的回归检查。另有 `npm run build` 和 `cargo check --manifest-path src-tauri/Cargo.toml --locked` 检查构建。
 
 2026-11-06 验证：上述解析/生命周期及既有回归脚本通过，前端构建、Rust 检查与 macOS 调试打包通过。Chromium 验证中文多页表格、隐藏工作表/幻灯片、图片、取消与清理；macOS 原生窗口验证 Word/Excel/PPT 阅读、Excel 导出并重开、五个混合标签恢复、PPT 转换设置带入当前文稿。Windows 尚未实机验证。可选 Word 浏览器回归：启动 Vite 后运行 `scripts/word-office-tests.mjs`（需 Playwright，可通过 `PLAYWRIGHT_MODULE` 指定已有安装，默认测试端口 1431）。
