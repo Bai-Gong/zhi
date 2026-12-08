@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import { IconButton } from "../components/IconButton";
+import { activeTabOf, useDocumentStore } from "../core/document/store";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { installDocumentDrop } from "./documentDrop";
@@ -27,7 +28,7 @@ function pageTitleOf(pathname: string): string {
 }
 
 /**
- * 四区布局（shell 模块）：顶栏 / 侧栏（仅查看器）/ 主区 / 右侧面板占位（仅查看器）。
+ * 查看器的主区在搜索和高亮面板之间共用右侧空间。
  * 页面组装只在 shell 路由层完成（技术方案 4.3 规则 2）。
  *
  * 沉浸模式（M2 T7）：uiStore.immersive 为真时隐藏顶栏、侧栏与右侧面板（查看器内
@@ -42,7 +43,11 @@ export function AppShell() {
 
   const rightPanelVisible = useUiStore((s) => s.rightPanelVisible);
   const toggleRightPanel = useUiStore((s) => s.toggleRightPanel);
+  const searchOpen = useUiStore((s) => s.searchPanelOpen);
   const immersive = useUiStore((s) => s.immersive);
+  const highlights = useDocumentStore((s) => activeTabOf(s).highlights);
+  const currentPage = useDocumentStore((s) => activeTabOf(s).currentPage);
+  const setCurrentPage = useDocumentStore((s) => s.setCurrentPage);
 
   // 全局快捷键（T8）：navigate 注入保留 replace 语义；navigate 引用稳定，装一次即可。
   useEffect(() => installHotkeys(navigate), [navigate]);
@@ -76,19 +81,33 @@ export function AppShell() {
         </main>
         {isViewer &&
           chromeVisible &&
+          !searchOpen &&
           (rightPanelVisible ? (
-            <aside className="shell-aside fang-glass-surface" aria-label="右侧面板">
+            <aside className="shell-aside fang-glass-surface" aria-label="文档高亮">
               <div className="shell-aside-header">
-                <span className="shell-aside-title">任务面板</span>
-                <IconButton icon={PanelRightClose} label="收起右侧面板" onClick={toggleRightPanel} />
+                <span className="shell-aside-title">文档高亮 · {highlights.length}</span>
+                <IconButton icon={PanelRightClose} label="收起高亮面板" onClick={toggleRightPanel} />
               </div>
-              <div className="panel-placeholder">
-                右侧面板（占位）：批注列表、对象属性等任务面板将在此挂载。
-              </div>
+              {highlights.length === 0 ? (
+                <p className="panel-placeholder">在页面上选中文字即可添加高亮。</p>
+              ) : (
+                <ul className="viewer-highlight-list">
+                  {highlights.map((highlight) => (
+                    <li key={highlight.id}>
+                      <button type="button"
+                        aria-current={highlight.pageNumber === currentPage ? "page" : undefined}
+                        onClick={() => setCurrentPage(highlight.pageNumber)}>
+                        <span aria-hidden style={{ backgroundColor: highlight.color }} />
+                        第 {highlight.pageNumber} 页 · 高亮
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </aside>
           ) : (
-            <aside className="shell-aside fang-glass-surface collapsed" aria-label="右侧面板（已收起）">
-              <IconButton icon={PanelRightOpen} label="展开右侧面板" onClick={toggleRightPanel} />
+            <aside className="shell-aside fang-glass-surface collapsed" aria-label="高亮面板（已收起）">
+              <IconButton icon={PanelRightOpen} label="展开高亮面板" onClick={toggleRightPanel} />
             </aside>
           ))}
       </div>

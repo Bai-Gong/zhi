@@ -1,14 +1,22 @@
-/* Layout and application aliases; glass palette/material come from Fang. */
+/* 应用布局、纸的蓝色选中态，以及坊提供的桌面材质。 */
 :root[data-fang-glass], :root[data-fang-glass][data-theme="dark"] {
   --bg-app:var(--fang-glass-bg); --bg-panel:var(--fang-glass-panel); --bg-subtle:var(--fang-glass-subtle);
   --text-primary:var(--fang-glass-text); --text-secondary:var(--fang-glass-secondary); --text-muted:var(--fang-glass-muted);
   --border:var(--fang-glass-border); --accent:var(--fang-glass-accent); --accent-soft:var(--fang-glass-soft);
   --glass:var(--fang-glass-surface); --glass-edge:var(--fang-glass-edge); --glass-shadow:var(--fang-glass-shadow);
-  --radius-sm:8px; --radius-md:14px; --top-bar-height:48px;
-  --fang-glass-app-background:radial-gradient(ellipse at 80% 15%,#b4d8d345,transparent 52%),radial-gradient(ellipse at 30% 85%,#cbc2e33d,transparent 50%),var(--fang-glass-bg);
-  --fang-glass-native-panel-light:#f8fafbe0; --fang-glass-native-panel-dark:#22363de0;
+  --radius-sm:4px; --radius-md:8px; --top-bar-height:42px;
+  --fang-glass-bg:#e7e9ee; --fang-glass-panel:#fff; --fang-glass-subtle:#eef0f5;
+  --fang-glass-text:#252831; --fang-glass-secondary:#484d5a; --fang-glass-muted:#656b78;
+  --fang-glass-border:#cdd1db; --fang-glass-accent:#335d82; --fang-glass-soft:#e0edf6;
+  --fang-glass-native-panel-light:#f6f8fbe8; --fang-glass-native-panel-dark:#29292def;
 }
-:root[data-fang-glass][data-theme="dark"] { --text-on-accent:#17382e; }
+:root[data-fang-glass][data-theme="dark"] {
+  --text-on-accent:#151f2a;
+  --fang-glass-bg:#222225; --fang-glass-panel:#29292d; --fang-glass-subtle:#313136;
+  --fang-glass-text:#f1f1f4; --fang-glass-secondary:#c3c5cf; --fang-glass-muted:#a0a3b0;
+  --fang-glass-border:#414149; --fang-glass-accent:#a5c9e7; --fang-glass-soft:#324452;
+  --fang-glass-surface:#29292d; --fang-glass-edge:#414149;
+}
 .top-bar { background:var(--glass); --fang-glass-blur:28px; border-color:var(--glass-edge); padding:0 24px; }
 
 .top-bar-brand { min-width:150px; gap:10px; }
@@ -52,6 +60,12 @@
 .wizard-page { padding:24px; }
 .wizard-title { font-size:22px; }
 .viewer-body { background:transparent; }
+:root[data-theme="dark"] :is(.top-bar,.sidebar,.viewer-toolbar,.shell-aside) { background:var(--bg-panel); }
+.viewer-highlight-list { min-height:0; overflow:auto; list-style:none; margin:0; padding:0; }
+.viewer-highlight-list button { display:flex; align-items:center; gap:8px; width:100%; min-height:32px; padding:4px 8px; border:0; border-bottom:1px solid var(--border); background:transparent; color:var(--text-secondary); font-size:12px; cursor:pointer; }
+.viewer-highlight-list button:hover { background:var(--bg-subtle); }
+.viewer-highlight-list button[aria-current="page"] { background:var(--accent-soft); color:var(--text-primary); }
+.viewer-highlight-list button span { width:8px; height:8px; border-radius:50%; }
 .recent-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
 .recent-heading h2 { margin:0; }
 .recent-controls { display:flex; gap:8px; flex-wrap:wrap; }

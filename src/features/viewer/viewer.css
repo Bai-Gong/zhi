@@ -6,7 +6,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: var(--bg-subtle, #efefed);
+  background: var(--bg-app);
 }
 
 /* 键盘翻页聚焦指示（仅键盘导航时显示） */
@@ -38,7 +38,7 @@
   position: relative;
   flex: none;
   background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+  box-shadow: 0 2px 7px rgb(0 0 0 / 0.35);
 
   --user-unit: 1;
   --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
