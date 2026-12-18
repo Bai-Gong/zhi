@@ -224,9 +224,27 @@ export function ViewerToolbar() {
       </div>
       <div className="toolbar-group">
         <IconButton icon={ZoomOut} label="缩小（Ctrl+-）" disabled={!hasDocument} onClick={() => zoomBy(1 / ZOOM_STEP)} />
-        <span className="zoom-value" aria-label="缩放比例">
-          {Math.round(scale * 100)}%
-        </span>
+        <input className="zoom-value" aria-label="缩放比例" inputMode="decimal"
+          style={{ width: "5em", background: "transparent", border: 0 }}
+          disabled={!hasDocument} defaultValue={Math.round(scale * 100) + "%"}
+          onFocus={e => e.currentTarget.select()}
+          onKeyDown={e => {
+            e.stopPropagation();
+            if (e.key === "Escape") e.currentTarget.value = e.currentTarget.defaultValue;
+            if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+          }}
+          onBlur={e => {
+            const field = e.currentTarget;
+            const text = field.value.trim().replace(/[%％]$/, "");
+            const percent = Number(text);
+            if (field.value !== field.defaultValue && /^\d+(\.\d+)?$/.test(text) && Number.isFinite(percent) && percent > 0) {
+              clearAutoFit();
+              setScale(clampScale(percent / 100));
+            }
+            field.value = field.defaultValue;
+          }}
+          key={scale}
+        />
         <IconButton icon={ZoomIn} label="放大（Ctrl+=）" disabled={!hasDocument} onClick={() => zoomBy(ZOOM_STEP)} />
         <IconButton icon={MoveHorizontal} label="适应宽度" disabled={!hasDocument} onClick={() => requestFitWidth()} />
         <IconButton
