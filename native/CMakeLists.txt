@@ -12,7 +12,7 @@ target_link_libraries(reader PUBLIC Fang::Quick Qt6::Pdf PUBLIC Qt6::Xml PRIVATE
 if(MSVC)
     target_compile_options(reader PRIVATE /utf-8)
 endif()
-fang_desktop(Zhi NAME "百工·纸" ICON ../src-tauri/icons/glass-v1/icon
+fang_desktop(Zhi NAME "百工·纸" ICON assets/icon
     SOURCES src/main.cpp QML Main.qml LIBRARIES reader)
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)

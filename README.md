@@ -6,6 +6,10 @@ PDF / 文档处理工具，对标 Adobe Acrobat。
 
 属于「百工」项目集群，约定参见上级目录 [AGENTS.md](../AGENTS.md)。
 
+## Qt 桌面预览
+
+[构建、使用与验证](native/README.md) · Qt Quick、QML、C++20。阅读、编辑、合并拆分和 Office 转换使用 Qt PDF、qpdf 和本地解析器。复杂文档请保留原件并核对版面。以下保留原有 Tauri 版本的说明。
+
 ## 共用毛玻璃主题
 
 公共样式与主题运行逻辑统一来自 `@baigong/fang/glass`、`@baigong/fang/glass.css`（坊 0.1.1）。本仓库只保留布局、既有变量名映射、主题偏好及 Tauri 适配；原生窗口配置仍在 `src-tauri/tauri.macos.conf.json`。
