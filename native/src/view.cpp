@@ -164,7 +164,7 @@ void PaperView::updatePolish() {
     if (index >= book->pages.size())
       break;
     const auto &page = book->pages[index];
-    Sheet sheet{mapping(i), page.size, {}, {}};
+    Sheet sheet{mapping(i), page.size, {}, page.patches, {}};
     auto area = sheet.matrix.inverted().mapRect(viewport).intersected(
         QRectF({}, page.size));
     QSize pixels(qMax(1, qRound(page.size.width() * resolution)),
@@ -208,6 +208,8 @@ void PaperView::paint(QPainter *p) {
     p->fillRect(QRectF({}, sheet.size), Qt::white);
     for (auto &s : sheet.slices)
       p->drawImage(s.rect, s.image);
+    for (auto &patch : sheet.patches)
+      patch.draw(*p);
     for (auto &o : sheet.overlays)
       p->fillRect(o.first, o.second);
     p->restore();

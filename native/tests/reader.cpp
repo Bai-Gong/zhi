@@ -118,6 +118,106 @@ private slots:
     QTRY_COMPARE(failures.size(), 2);
     QCOMPARE(s.count(), 4);
   }
+  void edits() {
+    Shelf shelf;
+    QSignalSpy failures(&shelf, &Shelf::failed);
+    QSignalSpy exports(&shelf, &Shelf::exported);
+    shelf.open(first);
+    QTRY_COMPARE(shelf.count(), 4);
+    shelf.selectAll();
+    QTRY_VERIFY(!shelf.selected().isEmpty());
+    shelf.edit("highlight");
+    QVERIFY(shelf.dirty());
+    shelf.edit("right");
+    shelf.edit("later");
+    QCOMPARE(shelf.page(), 1);
+    shelf.edit("delete");
+    QCOMPARE(shelf.count(), 3);
+    shelf.edit("undo");
+    QCOMPARE(shelf.count(), 4);
+    shelf.edit("redo");
+    QCOMPARE(shelf.count(), 3);
+    shelf.edit("undo");
+    auto path = [&](QString name) {
+      return QUrl::fromLocalFile(dir.filePath(name));
+    };
+    shelf.output(first, "pdf");
+    QCOMPARE(failures.size(), 1);
+    shelf.output(path("reordered.pdf"), "pdf");
+    QTRY_VERIFY(!shelf.saving());
+    if (failures.size() > 1)
+      qDebug() << failures.last();
+    QCOMPARE(exports.size(), 1);
+    QVERIFY(!shelf.dirty());
+    QPdfDocument edited;
+    QCOMPARE(edited.load(dir.filePath("reordered.pdf")),
+             QPdfDocument::Error::None);
+    QCOMPARE(edited.pageCount(), 4);
+    QVERIFY(edited.getAllText(0).text().contains("2"));
+    QVERIFY(edited.getAllText(1).text().contains("1"));
+    auto size = edited.pagePointSize(1);
+    QVERIFY(size.width() > size.height());
+    auto render = edited.render(1, size.toSize());
+    int yellow = 0;
+    for (int y = 0; y < render.height(); ++y)
+      for (int x = 0; x < render.width(); ++x) {
+        auto c = render.pixelColor(x, y);
+        if (c.red() > 230 && c.green() > 165 && c.blue() < 200)
+          ++yellow;
+      }
+    QVERIFY(yellow > 100);
+    shelf.output(path("page.png"), "png");
+    QTRY_VERIFY(!shelf.saving());
+    auto png = QImage(dir.filePath("page.png"));
+    QCOMPARE(png.size(), (size * 2).toSize());
+    shelf.output(path("part.pdf"), "extract", "1,3-4");
+    QTRY_VERIFY(!shelf.saving());
+    QPdfDocument part;
+    QCOMPARE(part.load(dir.filePath("part.pdf")), QPdfDocument::Error::None);
+    QCOMPARE(part.pageCount(), 3);
+    shelf.output(path("bad-range.pdf"), "extract", "1,1");
+    QTRY_VERIFY(!shelf.saving());
+    QVERIFY(!QFile::exists(dir.filePath("bad-range.pdf")));
+    shelf.open(second);
+    QTRY_COMPARE(shelf.count(), 2);
+    shelf.output(path("combined.pdf"), "merge");
+    QTRY_VERIFY(!shelf.saving());
+    QPdfDocument merged;
+    QCOMPARE(merged.load(dir.filePath("combined.pdf")),
+             QPdfDocument::Error::None);
+    QCOMPARE(merged.pageCount(), 6);
+    shelf.selectAll();
+    QTRY_VERIFY(!shelf.selected().isEmpty());
+    shelf.replaceText("Note", 12, Qt::black, true);
+    shelf.output(path("overlay.pdf"), "pdf");
+    QTRY_VERIFY(!shelf.saving());
+    QPdfDocument overlay;
+    QCOMPARE(overlay.load(dir.filePath("overlay.pdf")),
+             QPdfDocument::Error::None);
+    // Text extractors can interleave the old and new runs at identical
+    // coordinates. Verify the visible glyphs and the covered area instead.
+    auto rect = shelf.book()->pages.at(0).patches.first().rect.toAlignedRect();
+    auto painted =
+        overlay.render(0, overlay.pagePointSize(0).toSize()).copy(rect);
+    int ink = 0;
+    for (int y = 0; y < painted.height(); ++y)
+      for (int x = 0; x < painted.width(); ++x) {
+        const auto c = painted.pixelColor(x, y);
+        if (c.value() < 160 && c.alpha() > 240) {
+          QVERIFY(x < rect.width() * 2 / 3);
+          ++ink;
+        }
+      }
+    QVERIFY(ink > 30);
+    shelf.addImage(path("page.png"));
+    QCOMPARE(shelf.book()->pages[0].patches.size(), 2);
+    shelf.output(path("insert.pdf"), "pdf");
+    QTRY_VERIFY(!shelf.saving());
+    QPdfDocument inserted;
+    QCOMPARE(inserted.load(dir.filePath("insert.pdf")),
+             QPdfDocument::Error::None);
+    QCOMPARE(inserted.pageCount(), 2);
+  }
   void restoreAndStress() {
     {
       Shelf initial;

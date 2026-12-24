@@ -10,15 +10,100 @@ Workspace {
     readonly property bool reading: backend.current >= 0
     property bool showSide: true
     property bool showOutline: false
+    property bool editing: false
+    property bool allowExit: false
+    property int closingTab: -1
+    property string exportedName: ""
+    function closeBook(i) {
+        if (!backend.unsaved(i)) backend.close(i)
+        else { closingTab=i; discard.open() }
+    }
+    onClosing: event => {
+        if (backend.saving) {
+            event.accepted = false
+            root.report("正在导出，请等待完成或取消导出。")
+        } else if (!allowExit && backend.dirty) {
+            event.accepted=false
+            closingTab=-1
+            discard.open()
+        }
+    }
+    Dialog {
+        id: discard
+        anchors.centerIn: parent; modal: true
+        title: "放弃尚未导出的修改？"
+        standardButtons: Dialog.Discard | Dialog.Cancel
+        Label { text: "关闭后将丢失未导出的编辑。原文件会保留。" }
+        onDiscarded: {
+            if (root.closingTab < 0) { root.allowExit=true; root.close() }
+            else backend.close(root.closingTab)
+        }
+    }
+    function saveAs(mode) {
+        output.mode = mode
+        output.open()
+    }
+    FileDialog {
+        id: output
+        property string mode: "pdf"
+        title: mode === "merge" ? "按标签顺序合并" : "保存副本"
+        fileMode: FileDialog.SaveFile
+        nameFilters: mode === "png" ? ["PNG 图片 (*.png)"] : ["PDF 文档 (*.pdf)"]
+        defaultSuffix: mode === "png" ? "png" : "pdf"
+        onAccepted: backend.output(selectedFile,mode,rangeField.text)
+    }
+    FileDialog {
+        id: imageFile
+        title: "插入图片"
+        nameFilters: ["图片 (*.png *.jpg *.jpeg)"]
+        onAccepted: backend.addImage(selectedFile)
+    }
+    Dialog {
+        id: extract
+        anchors.centerIn: parent; modal: true; width: 380
+        title: "提取页面"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Field { id: rangeField; width: parent.width; placeholderText: "例如 1,3-5，留空提取当前页" }
+        onAccepted: root.saveAs("extract")
+    }
+    Dialog {
+        id: replace
+        anchors.centerIn: parent; modal: true; width: 410
+        title: "覆盖选中文字"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        ColumnLayout {
+            width: parent.width
+            Caption { text: "覆盖后原文仍可读取。请勿用于遮蔽敏感信息。" }
+            TextArea {
+                id: replacement
+                Layout.fillWidth: true
+                Layout.preferredHeight: 100
+                wrapMode: TextEdit.Wrap
+                clip: true
+                background: Rectangle { color: Theme.raised; border.color: Theme.line }
+            }
+            RowLayout {
+                Label { text: "字号" }
+                SpinBox { id: sizeInput; from: 6; to: 144; value: 12; editable: true }
+                CheckBox { id: bold; text: "粗体" }
+                ComboBox { id: ink; model: ["黑色","蓝色","红色"] }
+            }
+            Caption { text: "超出选区的文字将被裁切。" }
+        }
+        onOpened: { replacement.text = backend.selected; replacement.forceActiveFocus() }
+        onAccepted: backend.replaceText(replacement.text,sizeInput.value,["#202020","#194cb5","#ac3029"][ink.currentIndex],bold.checked)
+    }
     property bool searching: false
     title: (reading ? backend.tabs[backend.current] + "  —  " : "") + "百工·纸"
     openFilters: ["PDF 文档 (*.pdf)"]
     multiple: FileDialog.OpenFiles
     onFilesChosen: files => { for (let url of files) backend.open(url) }
-    statusText: backend.loading ? "正在打开文档…" : reading ? backend.tabs[backend.current] : "本地阅读"
+    Timer { id: notice; interval: 4000; onTriggered: root.exportedName="" }
+    statusText: exportedName || (backend.loading ? "正在打开文档…" : reading ? backend.tabs[backend.current] : "本地阅读")
     detailText: reading ? "第 " + (backend.page + 1) + " / " + backend.pages + " 页    " + Math.round(backend.scale * 100) + "%" : "PDF"
     Connections {
         target: backend
+        function onExported(path) { root.exportedName = "已导出  " + decodeURIComponent(path.toString().split("/").pop()); notice.restart() }
         function onFailed(message) { root.report(message) }
         function onCurrentChanged() {
             query.clear()
@@ -32,7 +117,7 @@ Workspace {
         }
     }
     Action { id: openFile; text: "打开文档…"; shortcut: StandardKey.Open; onTriggered: root.chooseFiles() }
-    Action { id: closeTab; text: "关闭标签"; shortcut: StandardKey.Close; enabled: root.reading; onTriggered: backend.close(backend.current) }
+    Action { id: closeTab; text: "关闭标签"; shortcut: StandardKey.Close; enabled: root.reading; onTriggered: root.closeBook(backend.current) }
     Action { id: prev; text: "上一页"; shortcut: "PgUp"; enabled: backend.page > 0; onTriggered: backend.jump(backend.page - 1) }
     Action { id: next; text: "下一页"; shortcut: "PgDown"; enabled: backend.page + 1 < backend.pages; onTriggered: backend.jump(backend.page + 1) }
     Action { id: zoomIn; text: "放大"; shortcut: StandardKey.ZoomIn; enabled: root.reading; onTriggered: backend.zoom(backend.scale * 1.1) }
@@ -52,11 +137,19 @@ Workspace {
         Menu {
             title: "文件"
             MenuItem { action: openFile }
+            MenuItem { action: Action { text: "另存 PDF 副本…"; shortcut: StandardKey.SaveAs; enabled: root.reading && !backend.saving; onTriggered: root.saveAs("pdf") } }
+            MenuItem { text: "提取页面…"; enabled: root.reading && !backend.saving; onTriggered: extract.open() }
+            MenuItem { text: "合并所有标签…"; enabled: backend.tabs.length > 1 && !backend.saving; onTriggered: root.saveAs("merge") }
+            MenuItem { text: "当前页导出 PNG…"; enabled: root.reading && !backend.saving; onTriggered: root.saveAs("png") }
+            MenuSeparator {}
             MenuItem { action: closeTab }
             MenuItem { text: "关闭窗口"; onTriggered: root.close() }
         }
         Menu {
             title: "编辑"
+            MenuItem { action: Action { text: "撤销"; shortcut: StandardKey.Undo; enabled: backend.canUndo; onTriggered: backend.edit("undo") } }
+            MenuItem { action: Action { text: "重做"; shortcut: StandardKey.Redo; enabled: backend.canRedo; onTriggered: backend.edit("redo") } }
+            MenuSeparator {}
             MenuItem { action: Action { text: "复制"; shortcut: StandardKey.Copy; enabled: paper.activeFocus && backend.selected.length > 0; onTriggered: backend.copy() } }
             MenuItem { action: Action { text: "全选当前页"; shortcut: StandardKey.SelectAll; enabled: paper.activeFocus; onTriggered: backend.selectAll() } }
             MenuItem { action: search }
@@ -111,7 +204,7 @@ Workspace {
                     Command {
                         anchors.right: parent.right
                         text: "×"; hint: "关闭此文档"
-                        onClicked: backend.close(index)
+                        onClicked: root.closeBook(index)
                     }
                 }
             }
@@ -155,8 +248,28 @@ Workspace {
             Command { text: "适宽"; onClicked: paper.fit(false) }
             Command { text: "整页"; onClicked: paper.fit(true) }
             Item { Layout.fillWidth: true }
+            Command { text: "编辑"; checked: root.editing; onClicked: root.editing = !root.editing }
             Command { text: "查找"; checked: root.searching; onClicked: search.trigger() }
             Command { text: "复制"; enabled: backend.selected.length > 0; onClicked: backend.copy() }
+        }
+        Strip {
+            width: parent.width
+            visible: root.editing
+            spacing: 1
+            Command { text: "撤销"; enabled: backend.canUndo; onClicked: backend.edit("undo") }
+            Command { text: "重做"; enabled: backend.canRedo; onClicked: backend.edit("redo") }
+            ToolSeparator {}
+            Command { text: "前移"; enabled: backend.page > 0; onClicked: backend.edit("earlier") }
+            Command { text: "后移"; enabled: backend.page+1 < backend.pages; onClicked: backend.edit("later") }
+            Command { text: "旋转"; hint: "顺时针旋转当前页"; onClicked: backend.edit("right") }
+            Command { text: "删除页"; destructive: true; enabled: backend.pages > 1; onClicked: backend.edit("delete") }
+            ToolSeparator {}
+            Command { text: "高亮"; enabled: backend.selected.length > 0; onClicked: backend.edit("highlight") }
+            Command { text: "覆盖文字"; enabled: backend.selected.length > 0; onClicked: replace.open() }
+            Command { text: "插图"; hint: "插入选区，没有选区时在页面居中"; onClicked: imageFile.open() }
+            Item { Layout.fillWidth: true }
+            Command { text: "提取"; enabled: !backend.saving; onClicked: extract.open() }
+            Command { text: backend.saving ? "取消导出" : "另存副本"; primary: true; onClicked: backend.saving ? backend.cancelOutput() : root.saveAs("pdf") }
         }
         Strip {
             width: parent.width

@@ -10,16 +10,31 @@
 #include <atomic>
 #include <memory>
 
+struct Patch {
+  QRectF rect;
+  QColor color;
+  QString text;
+  QImage image;
+  int fontSize = 14;
+  bool bold = false;
+  void draw(QPainter &p) const;
+};
 struct Page {
   int source;
   QSizeF size;
   int rotation = 0;
+  QList<Patch> patches;
   QSizeF displayed() const { return rotation % 180 ? size.transposed() : size; }
   QTransform transform() const;
 };
 struct Match {
   int page;
   QList<QRectF> bounds;
+};
+struct Snapshot {
+  QList<Page> pages;
+  int page;
+  quint64 revision;
 };
 struct Book {
   quint64 id = 0;
@@ -28,6 +43,9 @@ struct Book {
   QVariantList outline;
   int page = 0;
   double scale = 1;
+  QList<Snapshot> past, future;
+  quint64 revision = 0, saved = 0;
+  qint64 fileSize = 0, modified = 0;
   QString name() const { return url.fileName(); }
 };
 struct Tile {
@@ -44,6 +62,10 @@ QImage renderTile(QPdfDocument &doc, const Tile &tile);
 
 class Shelf : public QObject {
   Q_OBJECT
+  Q_PROPERTY(bool canUndo READ canUndo NOTIFY currentChanged)
+  Q_PROPERTY(bool canRedo READ canRedo NOTIFY currentChanged)
+  Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
+  Q_PROPERTY(bool dirty READ dirty NOTIFY currentChanged)
   Q_PROPERTY(QStringList tabs READ names NOTIFY tabsChanged)
   Q_PROPERTY(int current READ current NOTIFY currentChanged)
   Q_PROPERTY(int pages READ count NOTIFY currentChanged)
@@ -65,9 +87,7 @@ public:
   int count() const { return book() ? int(book()->pages.size()) : 0; }
   int page() const { return book() ? book()->page : 0; }
   double scale() const { return book() ? book()->scale : 1; }
-  QVariantList outline() const {
-    return book() ? book()->outline : QVariantList{};
-  }
+  QVariantList outline() const;
   QVariantList recent() const;
   int restoreCount() const { return int(lastSession.size()); }
   bool loading() const { return pending > 0; }
@@ -76,6 +96,17 @@ public:
   QString selected() const { return selectionText; }
   Q_INVOKABLE void open(const QUrl &url, int page = 0, double scale = 1);
   Q_INVOKABLE void restore();
+  bool canUndo() const { return book() && !book()->past.empty(); }
+  bool canRedo() const { return book() && !book()->future.empty(); }
+  bool saving() const { return writing; }
+  bool dirty() const;
+  Q_INVOKABLE bool unsaved(int index) const;
+  Q_INVOKABLE void edit(QString action);
+  Q_INVOKABLE void replaceText(QString text, int size, QColor color, bool bold);
+  Q_INVOKABLE void addImage(QUrl path);
+  Q_INVOKABLE void output(QUrl path, QString mode, QString range = {});
+  Q_INVOKABLE void cancelOutput() { ++outputVersion; }
+  void change(QList<Page> pages, int index);
   Q_INVOKABLE void activate(int index);
   Q_INVOKABLE void close(int index);
   Q_INVOKABLE void jump(int page);
@@ -93,6 +124,8 @@ public:
                  const std::shared_ptr<std::atomic_bool> &valid);
   qsizetype cacheBytes() const { return cache.totalCost(); }
 signals:
+  void savingChanged();
+  void exported(QUrl path);
   void tabsChanged();
   void currentChanged();
   void recentChanged();
@@ -105,6 +138,9 @@ signals:
   void failed(QString message);
 
 private:
+  bool writing = false;
+  std::atomic_uint outputVersion = 0;
+  quint64 revision = 0;
   void persist();
   void load(const QUrl &, int page, double scale, bool foreground);
   void resetView();

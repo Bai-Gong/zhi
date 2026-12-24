@@ -53,6 +53,7 @@ private:
     QTransform matrix;
     QSizeF size;
     QList<Slice> slices;
+    QList<Patch> patches;
     QList<QPair<QRectF, QColor>> overlays;
   };
   QPointer<Shelf> library;

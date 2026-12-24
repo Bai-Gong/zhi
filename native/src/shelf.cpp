@@ -51,6 +51,7 @@ Shelf::~Shelf() {
     persist();
   ++searchVersion;
   ++selectVersion;
+  ++outputVersion;
   io.requestInterruption();
   io.quit();
   io.wait();
@@ -58,7 +59,7 @@ Shelf::~Shelf() {
 QStringList Shelf::names() const {
   QStringList out;
   for (auto &b : books)
-    out << b.name();
+    out << (b.revision != b.saved ? "• " : "") + b.name();
   return out;
 }
 QVariantList Shelf::recent() const {
@@ -133,6 +134,8 @@ void Shelf::load(const QUrl &input, int page, double scale, bool foreground) {
     auto pdf = std::make_unique<QPdfDocument>(worker);
     auto status = pdf->load(url.toLocalFile());
     Book b{id, url, {}, {}};
+    b.fileSize = info.size();
+    b.modified = info.lastModified().toMSecsSinceEpoch();
     QString error;
     if (status == QPdfDocument::Error::IncorrectPassword)
       error = "文档需要密码";
