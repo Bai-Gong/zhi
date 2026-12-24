@@ -1,3 +1,4 @@
+#include "office.hpp"
 #include "shelf.hpp"
 #include <QBuffer>
 #include <QImageReader>
@@ -132,7 +133,7 @@ QByteArray compose(const QList<Book> &books, QString range,
   QList<QPair<QString, Object>> links;
   for (auto &book : books) {
     cancel();
-    auto data = fang::read(book.url, {"pdf"}, 512LL * 1024 * 1024);
+    auto data = fang::read(book.preview, {"pdf"}, 512LL * 1024 * 1024);
     QPDF source;
     source.processMemoryFile("source", data.constData(), size_t(data.size()));
     source.setImmediateCopyFrom(true);
@@ -327,14 +328,17 @@ void Shelf::addImage(QUrl url) {
 void Shelf::output(QUrl path, QString mode, QString range) {
   if (!book() || writing)
     return;
-  if (mode != "png" && mode != "pdf" && mode != "merge" && mode != "extract") {
+  if (mode != "docx" && mode != "png" && mode != "pdf" && mode != "merge" &&
+      mode != "extract") {
     emit failed("不支持的输出类型");
     return;
   }
+  const auto ext = mode == "docx"  ? QString("docx")
+                   : mode == "png" ? QString("png")
+                                   : QString("pdf");
   auto source = mode == "merge" ? books : QList<Book>{*book()};
   try {
-    auto target =
-        QFileInfo(fang::localPath(path, {mode == "png" ? "png" : "pdf"}));
+    auto target = QFileInfo(fang::localPath(path, {ext}));
     for (auto &b : books)
       check(target != QFileInfo(b.url.toLocalFile()),
             "请另存为副本，不能覆盖打开的文档");
@@ -360,12 +364,19 @@ void Shelf::output(QUrl path, QString mode, QString range) {
               "文件已在外部修改，请重新打开");
       }
       cancel();
-      bool image = mode == "png";
-      auto data =
-          image ? pageImage(source.first(), *documents.value(source.first().id))
-                : compose(source, range, cancel);
+      QByteArray data;
+      if (mode == "docx") {
+        QList<int> indices;
+        for (const auto &page : source.first().pages)
+          indices.append(page.source);
+        data =
+            office::word(*documents.value(source.first().id), indices, cancel);
+      } else if (mode == "png")
+        data = pageImage(source.first(), *documents.value(source.first().id));
+      else
+        data = compose(source, range, cancel);
       cancel();
-      fang::save(path, {image ? "png" : "pdf"}, data);
+      fang::save(path, {ext}, data);
     } catch (const std::exception &e) {
       error = QString::fromUtf8(e.what());
     }

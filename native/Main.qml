@@ -48,9 +48,32 @@ Workspace {
         property string mode: "pdf"
         title: mode === "merge" ? "按标签顺序合并" : "保存副本"
         fileMode: FileDialog.SaveFile
-        nameFilters: mode === "png" ? ["PNG 图片 (*.png)"] : ["PDF 文档 (*.pdf)"]
-        defaultSuffix: mode === "png" ? "png" : "pdf"
+        nameFilters: mode === "docx" ? ["Word 文档 (*.docx)"] : mode === "png" ? ["PNG 图片 (*.png)"] : ["PDF 文档 (*.pdf)"]
+        defaultSuffix: mode === "docx" ? "docx" : mode === "png" ? "png" : "pdf"
         onAccepted: backend.output(selectedFile,mode,rangeField.text)
+    }
+    Dialog {
+        id: conversion
+        anchors.centerIn: parent
+        modal: true
+        width: 420
+        title: "新文档转换设置"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        ColumnLayout {
+            width: parent.width
+            Label { text: "CSV 编码" }
+            ComboBox { id: codec; model: ["UTF-8", "GB18030"] }
+            Label { text: "Excel 工作表" }
+            Field { id: sheets; Layout.fillWidth: true; placeholderText: "用英文逗号分隔，留空打开全部可见工作表" }
+            CheckBox { id: hiddenSlides; text: "包含隐藏幻灯片" }
+            Caption { text: "设置应用于下次打开的文件。已打开的文件需关闭后重开。" }
+        }
+        onOpened: {
+            codec.currentIndex = backend.options.gb18030 ? 1 : 0
+            sheets.text = backend.options.sheets || ""
+            hiddenSlides.checked = backend.options.hidden || false
+        }
+        onAccepted: backend.options = {gb18030: codec.currentIndex === 1, sheets: sheets.text, hidden: hiddenSlides.checked}
     }
     FileDialog {
         id: imageFile
@@ -95,12 +118,12 @@ Workspace {
     }
     property bool searching: false
     title: (reading ? backend.tabs[backend.current] + "  —  " : "") + "百工·纸"
-    openFilters: ["PDF 文档 (*.pdf)"]
+    openFilters: ["支持的文档 (*.pdf *.docx *.xlsx *.pptx *.csv *.png *.jpg *.jpeg)", "PDF 文档 (*.pdf)", "Office 文档 (*.docx *.xlsx *.pptx *.csv)", "图片 (*.png *.jpg *.jpeg)"]
     multiple: FileDialog.OpenFiles
     onFilesChosen: files => { for (let url of files) backend.open(url) }
     Timer { id: notice; interval: 4000; onTriggered: root.exportedName="" }
     statusText: exportedName || (backend.loading ? "正在打开文档…" : reading ? backend.tabs[backend.current] : "本地阅读")
-    detailText: reading ? "第 " + (backend.page + 1) + " / " + backend.pages + " 页    " + Math.round(backend.scale * 100) + "%" : "PDF"
+    detailText: backend.converted ? "本地转换预览 · 复杂版式可能简化" : reading ? "第 " + (backend.page + 1) + " / " + backend.pages + " 页    " + Math.round(backend.scale * 100) + "%" : "PDF · Office · 图片"
     Connections {
         target: backend
         function onExported(path) { root.exportedName = "已导出  " + decodeURIComponent(path.toString().split("/").pop()); notice.restart() }
@@ -137,6 +160,8 @@ Workspace {
         Menu {
             title: "文件"
             MenuItem { action: openFile }
+            MenuItem { text: "转换设置…"; onTriggered: conversion.open() }
+            MenuItem { text: "原文提取为 Word…"; enabled: root.reading && !backend.saving; onTriggered: root.saveAs("docx") }
             MenuItem { action: Action { text: "另存 PDF 副本…"; shortcut: StandardKey.SaveAs; enabled: root.reading && !backend.saving; onTriggered: root.saveAs("pdf") } }
             MenuItem { text: "提取页面…"; enabled: root.reading && !backend.saving; onTriggered: extract.open() }
             MenuItem { text: "合并所有标签…"; enabled: backend.tabs.length > 1 && !backend.saving; onTriggered: root.saveAs("merge") }
@@ -248,6 +273,7 @@ Workspace {
             Command { text: "适宽"; onClicked: paper.fit(false) }
             Command { text: "整页"; onClicked: paper.fit(true) }
             Item { Layout.fillWidth: true }
+            Command { visible: backend.converted; text: "导出 PDF"; primary: true; enabled: !backend.saving; onClicked: root.saveAs("pdf") }
             Command { text: "编辑"; checked: root.editing; onClicked: root.editing = !root.editing }
             Command { text: "查找"; checked: root.searching; onClicked: search.trigger() }
             Command { text: "复制"; enabled: backend.selected.length > 0; onClicked: backend.copy() }
@@ -398,9 +424,10 @@ Workspace {
                 }
             }
             Label { text: "百工·纸"; font.pixelSize: 36; font.weight: Font.DemiBold }
-            Caption { text: "将 PDF 拖到窗口，或从本机打开"; font.pixelSize: 14 }
+            Caption { text: "拖入 PDF、Office 文档或图片"; font.pixelSize: 14 }
             Item { Layout.preferredHeight: 4 }
             Command { text: "打开文档"; primary: true; implicitHeight: 40; Layout.preferredWidth: 164; onClicked: root.chooseFiles() }
+            Command { text: "转换设置"; onClicked: conversion.open() }
             Command { visible: backend.restoreCount > 0; text: "恢复上次会话（" + backend.restoreCount + "）"; onClicked: backend.restore() }
         }
         ColumnLayout {
@@ -431,5 +458,10 @@ Workspace {
             }
         }
     }
-    BusyIndicator { anchors.centerIn: parent; running: backend.loading }
+    Column {
+        anchors.centerIn: parent
+        visible: backend.loading
+        BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: backend.loading }
+        Command { text: "取消加载"; onClicked: backend.cancelLoad() }
+    }
 }

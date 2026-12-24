@@ -3,6 +3,7 @@
 #include <QImage>
 #include <QPdfDocument>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
 #include <QUrl>
@@ -39,6 +40,8 @@ struct Snapshot {
 struct Book {
   quint64 id = 0;
   QUrl url;
+  QUrl preview;
+  QVariantMap options;
   QList<Page> pages;
   QVariantList outline;
   int page = 0;
@@ -62,6 +65,8 @@ QImage renderTile(QPdfDocument &doc, const Tile &tile);
 
 class Shelf : public QObject {
   Q_OBJECT
+  Q_PROPERTY(QVariantMap options MEMBER preferences NOTIFY preferencesChanged)
+  Q_PROPERTY(bool converted READ converted NOTIFY currentChanged)
   Q_PROPERTY(bool canUndo READ canUndo NOTIFY currentChanged)
   Q_PROPERTY(bool canRedo READ canRedo NOTIFY currentChanged)
   Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
@@ -96,6 +101,8 @@ public:
   QString selected() const { return selectionText; }
   Q_INVOKABLE void open(const QUrl &url, int page = 0, double scale = 1);
   Q_INVOKABLE void restore();
+  Q_INVOKABLE void cancelLoad() { ++loadVersion; }
+  bool converted() const { return book() && book()->url != book()->preview; }
   bool canUndo() const { return book() && !book()->past.empty(); }
   bool canRedo() const { return book() && !book()->future.empty(); }
   bool saving() const { return writing; }
@@ -124,6 +131,7 @@ public:
                  const std::shared_ptr<std::atomic_bool> &valid);
   qsizetype cacheBytes() const { return cache.totalCost(); }
 signals:
+  void preferencesChanged();
   void savingChanged();
   void exported(QUrl path);
   void tabsChanged();
@@ -138,11 +146,15 @@ signals:
   void failed(QString message);
 
 private:
+  QTemporaryDir previews;
+  std::atomic_uint loadVersion = 0;
+  QVariantMap preferences;
   bool writing = false;
   std::atomic_uint outputVersion = 0;
   quint64 revision = 0;
   void persist();
-  void load(const QUrl &, int page, double scale, bool foreground);
+  void load(const QUrl &, int page, double scale, bool foreground,
+            QVariantMap options);
   void resetView();
   QSettings settings;
   QVariantList lastSession;

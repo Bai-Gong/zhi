@@ -110,7 +110,7 @@ void PaperView::rebuild(bool reset) {
     auto pos = boxes[anchorPage].topLeft() + point * factor;
     scroll(pos.x() - width() / 2, pos.y() - height() / 2);
   } else {
-    xOffset = (contentWidth - width()) / 2;
+    xOffset = 0;
     navigate(library->page(), 0);
   }
 }

@@ -1,4 +1,5 @@
 #include "shelf.hpp"
+#include "office.hpp"
 #include <QGuiApplication>
 #include <QPdfBookmarkModel>
 #include <QPdfSelection>
@@ -52,6 +53,7 @@ Shelf::~Shelf() {
   ++searchVersion;
   ++selectVersion;
   ++outputVersion;
+  ++loadVersion;
   io.requestInterruption();
   io.quit();
   io.wait();
@@ -78,8 +80,10 @@ void Shelf::clearRecent() {
 void Shelf::persist() {
   QVariantList data;
   for (auto &b : books)
-    data.append(
-        QVariantMap{{"url", b.url}, {"page", b.page}, {"scale", b.scale}});
+    data.append(QVariantMap{{"url", b.url},
+                            {"page", b.page},
+                            {"scale", b.scale},
+                            {"options", b.options}});
   settings.setValue("session", data);
   settings.setValue("active", book() ? book()->url : QUrl());
   lastSession = data;
@@ -92,17 +96,20 @@ void Shelf::restore() {
   const auto saved = lastSession;
   for (auto entry : saved) {
     auto m = entry.toMap();
-    load(m["url"].toUrl(), m["page"].toInt(), m["scale"].toDouble(), false);
+    load(m["url"].toUrl(), m["page"].toInt(), m["scale"].toDouble(), false,
+         m["options"].toMap());
   }
 }
 void Shelf::open(const QUrl &url, int page, double scale) {
   restoreActive = QUrl();
-  load(url, page, scale, true);
+  load(url, page, scale, true, preferences);
 }
-void Shelf::load(const QUrl &input, int page, double scale, bool foreground) {
+void Shelf::load(const QUrl &input, int page, double scale, bool foreground,
+                 QVariantMap options) {
   QString path;
   try {
-    path = fang::localPath(input, {"pdf"});
+    path = fang::localPath(
+        input, {"pdf", "png", "jpg", "jpeg", "docx", "xlsx", "pptx", "csv"});
   } catch (const std::exception &e) {
     emit failed(QString::fromUtf8(e.what()));
     return;
@@ -128,16 +135,43 @@ void Shelf::load(const QUrl &input, int page, double scale, bool foreground) {
   ++pending;
   emit loadingChanged();
   auto id = ++nextId;
+  auto version = loadVersion.load();
+  bool convert = info.suffix().compare("pdf", Qt::CaseInsensitive) != 0;
+  if (convert && !previews.isValid()) {
+    opening.remove(url);
+    --pending;
+    emit loadingChanged();
+    emit failed("无法创建临时目录");
+    return;
+  }
+  auto preview =
+      convert
+          ? QUrl::fromLocalFile(previews.filePath(QString::number(id) + ".pdf"))
+          : url;
   QMetaObject::invokeMethod(worker, [=, this] {
     if (io.isInterruptionRequested())
       return;
     auto pdf = std::make_unique<QPdfDocument>(worker);
-    auto status = pdf->load(url.toLocalFile());
-    Book b{id, url, {}, {}};
+    Book b{id, url, preview, options};
+    QString error;
+    auto status = QPdfDocument::Error::Unknown;
+    auto cancel = [&] {
+      if (version != loadVersion)
+        throw std::runtime_error("取消");
+    };
+    try {
+      cancel();
+      if (convert)
+        office::convert(url, preview.toLocalFile(), options, cancel);
+      cancel();
+      status = pdf->load(preview.toLocalFile());
+    } catch (const std::exception &e) {
+      error = QString::fromUtf8(e.what());
+    }
     b.fileSize = info.size();
     b.modified = info.lastModified().toMSecsSinceEpoch();
-    QString error;
-    if (status == QPdfDocument::Error::IncorrectPassword)
+    if (!error.isEmpty()) { /* Preserve the conversion error. */
+    } else if (status == QPdfDocument::Error::IncorrectPassword)
       error = "文档需要密码";
     else if (status != QPdfDocument::Error::None || pdf->pageCount() < 1)
       error = "PDF 损坏或格式不受支持";
@@ -145,8 +179,10 @@ void Shelf::load(const QUrl &input, int page, double scale, bool foreground) {
       error = "页数超过 50,000 页";
     else {
       for (int i = 0; i < pdf->pageCount(); ++i) {
-        if (io.isInterruptionRequested())
-          return;
+        if (version != loadVersion) {
+          error = "取消";
+          break;
+        }
         auto sz = pdf->pagePointSize(i);
         if (!sz.isValid() || sz.isEmpty() ||
             !(sz.width() <= 14400 && sz.height() <= 14400)) {
@@ -167,9 +203,15 @@ void Shelf::load(const QUrl &input, int page, double scale, bool foreground) {
     QMetaObject::invokeMethod(this, [=, this] {
       opening.remove(url);
       --pending;
-      if (!error.isEmpty())
-        emit failed(url.fileName() + " · " + error);
-      else {
+      if (!error.isEmpty() || version != loadVersion) {
+        QMetaObject::invokeMethod(worker, [this, id, convert, preview] {
+          delete documents.take(id);
+          if (convert)
+            QFile::remove(preview.toLocalFile());
+        });
+        if (version == loadVersion)
+          emit failed(url.fileName() + " · " + error);
+      } else {
         books.append(b);
         auto files = settings.value("recent").toList();
         files.removeAll(url);
@@ -209,7 +251,13 @@ void Shelf::close(int index) {
   if (index < 0 || index >= books.size())
     return;
   const auto id = books[index].id;
-  QMetaObject::invokeMethod(worker, [this, id] { delete documents.take(id); });
+  auto file = books[index].preview;
+  bool temporary = file != books[index].url;
+  QMetaObject::invokeMethod(worker, [this, id, file, temporary] {
+    delete documents.take(id);
+    if (temporary)
+      QFile::remove(file.toLocalFile());
+  });
   books.removeAt(index);
   if (index < active || active >= books.size())
     --active;
@@ -293,14 +341,27 @@ void Shelf::findText(QString needle) {
       if (!doc)
         return;
       const int page = order[i].source;
-      auto text = doc->getAllText(page).text();
+      const auto raw = doc->getAllText(page).text();
+      // PDFium can separate adjacent table glyphs with synthetic line breaks.
+      // Keep a map back to its character offsets for the highlighted selection.
+      QString text;
+      QVector<int> offsets;
+      text.reserve(raw.size());
+      for (int pos = 0; pos < raw.size(); ++pos) {
+        if (raw[pos] == '\n' || raw[pos] == '\r')
+          continue;
+        offsets.append(pos);
+        text.append(raw[pos]);
+      }
       QList<Match> batch;
       for (qsizetype at = 0;
            (at = text.indexOf(needle, at, Qt::CaseInsensitive)) >= 0;
            at += needle.size()) {
         if (version != searchVersion || batch.size() >= 1000)
           break;
-        auto sel = doc->getSelectionAtIndex(page, int(at), int(needle.size()));
+        auto sel = doc->getSelectionAtIndex(page, offsets[at],
+                                            offsets[at + needle.size() - 1] -
+                                                offsets[at] + 1);
         Match match{i, {}};
         for (auto &poly : sel.bounds())
           match.bounds.append(poly.boundingRect());
